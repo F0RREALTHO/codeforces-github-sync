@@ -4,7 +4,7 @@ import { browserApi, hasExtensionRuntime, sendRuntimeMessage } from '../platform
 import { calculateStreaks, getBrowserTimezone, type StreakResult } from '../domain/streaks';
 import { fmtMins } from '../domain/solutions';
 import type { Settings, VaultStatus } from '../domain/types';
-import type { AcceptedSubmissionRecord } from '../storage/history';
+import type { AcceptedSubmissionRecord, HistoryStats } from '../storage/history';
 import type { GithubRepository } from '../services/github';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { StreakFire } from '../components/StreakFire';
@@ -99,6 +99,7 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [acceptedSubmissions, setAcceptedSubmissions] = useState<AcceptedSubmissionRecord[]>([]);
   const [serverStreak, setServerStreak] = useState<StreakResult | null>(null);
+  const [historyStats, setHistoryStats] = useState<HistoryStats | null>(null);
 
   const refresh = async () => {
     try {
@@ -183,14 +184,16 @@ function App() {
         return;
       }
 
-      const [nextSettings, subs, streakData] = await Promise.all([
+      const [nextSettings, subs, streakData, stats] = await Promise.all([
         send<UiSettings>({ type: 'state' }),
         send<AcceptedSubmissionRecord[]>({ type: 'acceptedSubmissions' }).catch(() => []),
         send<StreakResult>({ type: 'streakSummary' }).catch(() => null),
+        send<HistoryStats>({ type: 'historyStats' }).catch(() => null),
       ]);
       setSettings(nextSettings);
       setAcceptedSubmissions(subs || []);
       if (streakData) setServerStreak(streakData);
+      if (stats) setHistoryStats(stats);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -282,7 +285,8 @@ function App() {
   const isPaused = sync.phase === 'paused';
   const isError = sync.phase === 'error' || Boolean(sync.error);
   const connected = Boolean(settings.codeforcesHandle && settings.githubLogin && settings.repository);
-  const failedCount = sync.failed ? Object.keys(sync.failed).length : 0;
+  const totalProblemsCount = Math.max(sync.uniqueProblems, historyStats?.uploadedProblems || 0);
+  const failedCount = sync.failed ? Object.keys(sync.failed).length : (historyStats?.failedOperations || 0);
   const contestQueueList = Object.values(sync.contestQueue || {});
   const contestQueueCount = contestQueueList.length;
   const allQualifying = [
@@ -514,7 +518,7 @@ function App() {
             {/* Metrics Row */}
             <div className="metrics-row">
               <div className="metric-item">
-                <span className="metric-value">{sync.uniqueProblems.toLocaleString()}</span>
+                <span className="metric-value">{totalProblemsCount.toLocaleString()}</span>
                 <span className="metric-label">Problems</span>
               </div>
               <div className="metric-item streak-metric-box">
